@@ -1,0 +1,16 @@
+{
+  "title_raw": "CV-15B Snub Pulley 진행좌측 이음 발생 및 온도 상승",
+  "equipment_number": "1007028",
+  "tm_number": "56414",
+  "memo_equipment_name": "AIR FLOATING BELT CONVEYOR CV-15B",
+  "unit_memo": "호기공통",
+  "issue_type": "TM",
+  "tm_status": "오더설계중",
+  "work_order": "67342",
+  "unit_master": "호기공통",
+  "system_name": "부두하역 컨베이어(Wharf Conveyor (= Dock Conveyor))",
+  "type_code_name": "Belt Conveyer",
+  "extracted_component_hint": "conveyor",
+  "extracted_symptom_hint": "이음/온도 상승",
+  "language_hint": "ko"
+}

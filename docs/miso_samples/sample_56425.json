@@ -1,0 +1,17 @@
+{
+  "title_raw": "Dust Collector CE-04 Screw기동 불량",
+  "equipment_number": "1007637",
+  "tm_number": "56425",
+  "memo_equipment_name": "DUST COLLECTOR(CE-04/LS UNLOADING HOPPER)",
+  "unit_memo": "호기공통",
+  "issue_type": "TM",
+  "tm_status": "작업중",
+  "work_order": "67361",
+  "unit_master": "호기공통",
+  "system_name": "회분배기(Tripper)",
+  "type_code_name": "Silo & Bin",
+  "extracted_component_hint": "dust collector",
+  "extracted_symptom_hint": "기동 불량",
+  "language_hint": "ko"
+}
+

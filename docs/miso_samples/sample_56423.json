@@ -1,0 +1,17 @@
+{
+  "title_raw": "CV-09B Head #1 Return Self Alignment Idler Disk Rubber 손상",
+  "equipment_number": "1007032",
+  "tm_number": "56423",
+  "memo_equipment_name": "CONVEYOR BELT-09 B",
+  "unit_memo": "호기공통",
+  "issue_type": "TM",
+  "tm_status": "오더설계중",
+  "work_order": "67347",
+  "unit_master": "호기공통",
+  "system_name": "부두하역 컨베이어(Wharf Conveyor (= Dock Conveyor))",
+  "type_code_name": "Belt Conveyer",
+  "extracted_component_hint": "conveyor",
+  "extracted_symptom_hint": "손상",
+  "language_hint": "ko"
+}
+

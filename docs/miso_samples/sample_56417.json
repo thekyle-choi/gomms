@@ -1,0 +1,17 @@
+{
+  "title_raw": "제1해양수력 Bearing Box Recirculation Oil Pump 후단 Strainer Oil Leak 관련 점검 요망",
+  "equipment_number": "1011375",
+  "tm_number": "56417",
+  "memo_equipment_name": "1호기 해양수력 Bearing Box",
+  "unit_memo": "호기공통",
+  "issue_type": "TM",
+  "tm_status": "오더설계중",
+  "work_order": "67360",
+  "unit_master": "",
+  "system_name": "",
+  "type_code_name": "",
+  "extracted_component_hint": "strainer",
+  "extracted_symptom_hint": "누출",
+  "language_hint": "ko"
+}
+

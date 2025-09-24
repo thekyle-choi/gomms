@@ -1,0 +1,17 @@
+{
+  "title_raw": "#1 CWP-A NRV Control PNL Door 잠금장치 손잡이 탈락으로 인한 점검요망",
+  "equipment_number": "1002387",
+  "tm_number": "56410",
+  "memo_equipment_name": "CIRCULATING WATER PP A",
+  "unit_memo": "#1호기",
+  "issue_type": "TM",
+  "tm_status": "작업중",
+  "work_order": "67348",
+  "unit_master": "#1호기",
+  "system_name": "순환수펌프(Circulatiing Water Pump )",
+  "type_code_name": "Centrifugal Pump",
+  "extracted_component_hint": "panel",
+  "extracted_symptom_hint": "손상",
+  "language_hint": "ko"
+}
+

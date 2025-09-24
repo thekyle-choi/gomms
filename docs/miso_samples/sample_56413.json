@@ -1,0 +1,16 @@
+{
+  "title_raw": "#1 SST to Flash Tank Warm-up Control Valve [BW-LCV53] Passing 점검 요망",
+  "equipment_number": "1009029",
+  "tm_number": "56413",
+  "memo_equipment_name": "SST TO TANK WARMUP FLOW",
+  "unit_memo": "#1호기",
+  "issue_type": "TM",
+  "tm_status": "오더설계중",
+  "work_order": "67349",
+  "unit_master": "",
+  "system_name": "",
+  "type_code_name": "",
+  "extracted_component_hint": "valve",
+  "extracted_symptom_hint": "패싱",
+  "language_hint": "ko"
+}

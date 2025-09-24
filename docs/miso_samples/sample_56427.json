@@ -1,0 +1,17 @@
+{
+  "title_raw": "2호기 Abosorber p.H Sensor 점검요함",
+  "equipment_number": "1043646",
+  "tm_number": "56427",
+  "memo_equipment_name": "2호기 탈황제어설비 지시계류",
+  "unit_memo": "#2호기",
+  "issue_type": "TM",
+  "tm_status": "작업중",
+  "work_order": "67352",
+  "unit_master": "",
+  "system_name": "",
+  "type_code_name": "",
+  "extracted_component_hint": "sensor",
+  "extracted_symptom_hint": "점검 요청",
+  "language_hint": "ko"
+}
+

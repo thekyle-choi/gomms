@@ -1,0 +1,16 @@
+{
+  "title_raw": "Vacuum Belt Filter #A 1st H/C  No.1,2 Plugging",
+  "equipment_number": "1007683",
+  "tm_number": "56406",
+  "memo_equipment_name": "1ST STAGE HYDROCYCLONE A",
+  "unit_memo": "호기공통",
+  "issue_type": "TM",
+  "tm_status": "오더설계중",
+  "work_order": "67363",
+  "unit_master": "호기공통",
+  "system_name": "일차탈수계통(Primary Dewatering System )",
+  "type_code_name": "Cyclones Separator",
+  "extracted_component_hint": "filter",
+  "extracted_symptom_hint": "막힘",
+  "language_hint": "ko"
+}

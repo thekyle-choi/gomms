@@ -1,0 +1,16 @@
+{
+  "title_raw": "CV-12B Speed Switch Alram 발생",
+  "equipment_number": "1007016",
+  "tm_number": "56394",
+  "memo_equipment_name": "AIR FLOATING BELT CONVEYOR CV-12B",
+  "unit_memo": "호기공통",
+  "issue_type": "TM",
+  "tm_status": "작업허가중",
+  "work_order": "67357",
+  "unit_master": "호기공통",
+  "system_name": "부두하역 컨베이어(Wharf Conveyor (= Dock Conveyor))",
+  "type_code_name": "Belt Conveyer",
+  "extracted_component_hint": "conveyor",
+  "extracted_symptom_hint": "alarm",
+  "language_hint": "ko"
+}

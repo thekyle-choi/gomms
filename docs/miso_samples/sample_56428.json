@@ -1,0 +1,17 @@
+{
+  "title_raw": "CV-14B Tail #1 중앙 Carrying Idler 이음발생",
+  "equipment_number": "1007024",
+  "tm_number": "56428",
+  "memo_equipment_name": "AIR FLOATING BELT CONVEYOR CV-14B",
+  "unit_memo": "호기공통",
+  "issue_type": "TM",
+  "tm_status": "오더설계중",
+  "work_order": "67344",
+  "unit_master": "호기공통",
+  "system_name": "부두하역 컨베이어(Wharf Conveyor (= Dock Conveyor))",
+  "type_code_name": "Belt Conveyer",
+  "extracted_component_hint": "conveyor",
+  "extracted_symptom_hint": "이음(진동/소음)",
+  "language_hint": "ko"
+}
+

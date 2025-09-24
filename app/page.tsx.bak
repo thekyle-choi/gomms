@@ -1,0 +1,836 @@
+"use client"
+
+import type React from "react"
+
+import { useState, useEffect } from "react"
+import { useRouter } from "next/navigation"
+import { AppLayout } from "@/components/layout/app-layout"
+import { ArrowRight } from "lucide-react"
+import { Input } from "@/components/ui/input"
+import { Button } from "@/components/ui/button"
+import Link from "next/link"
+import { searchCache } from "@/lib/search-cache"
+import { toast } from "@/hooks/use-toast"
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
+
+export default function HomePage() {
+  const [searchQuery, setSearchQuery] = useState("")
+  const [isLoading, setIsLoading] = useState(false)
+  const [isEmptyDialogOpen, setIsEmptyDialogOpen] = useState<boolean>(false)
+  const router = useRouter()
+
+  useEffect(() => {
+    const handleLoadCachedSearch = (event: CustomEvent) => {
+      const { query, result } = event.detail
+      setSearchQuery(query)
+
+      // 캐시된 결과를 sessionStorage에 저장하고 해당 페이지로 이동
+      if (result.record_result) {
+        sessionStorage.setItem(
+          "misoResult",
+          JSON.stringify({
+            query,
+            result: { record_result: result.record_result },
+          }),
+        )
+        router.push("/failure-maintenance?from=search")
+      } else if (result.pims_result) {
+        sessionStorage.setItem(
+          "misoResult",
+          JSON.stringify({
+            query,
+            result: { pims_result: result.pims_result },
+          }),
+        )
+        router.push("/operation-history?from=search")
+      }
+    }
+
+    window.addEventListener("loadCachedSearch", handleLoadCachedSearch as EventListener)
+    return () => {
+      window.removeEventListener("loadCachedSearch", handleLoadCachedSearch as EventListener)
+    }
+  }, [router])
+
+  const handleSearch = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!searchQuery.trim()) return
+
+    setIsLoading(true)
+
+    try {
+      // MISO API 직접 호출
+      const response = await fetch("/api/miso", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          message: searchQuery.trim(),
+          user: "gomms-user",
+        }),
+      })
+
+      if (!response.ok) {
+        throw new Error("API 요청 실패")
+      }
+
+      const data = await response.json()
+      console.log("MISO API 응답:", data)
+
+      // Check if the new unified result contains data
+      if (data.response?.result || data.response?.data?.outputs?.result) {
+        let resultData = data.response?.result || data.response.data.outputs.result
+
+        // Parse the result if it's a string (array format)
+        if (typeof resultData === "string") {
+          try {
+            console.log("[v0] Original result string:", resultData)
+
+            // Convert Python-style format to JSON:
+            // 1. Replace single quotes with double quotes
+            // 2. Replace None with null
+            // 3. Replace True/False with true/false
+            const jsonString = resultData
+              .replace(/'/g, '"')
+              .replace(/\bNone\b/g, "null")
+              .replace(/\bTrue\b/g, "true")
+              .replace(/\bFalse\b/g, "false")
+
+            console.log("[v0] Converted JSON string:", jsonString)
+            resultData = JSON.parse(jsonString)
+            console.log("[v0] Parsed result data:", resultData)
+          } catch (parseError) {
+            console.error("Failed to parse result string:", parseError)
+            console.error("Original string:", resultData)
+            toast({
+              title: "검색 결과를 처리하는 중 오류가 발생했습니다.",
+              description: "잠시 후 다시 시도해 주세요.",
+            })
+            return
+          }
+        }
+
+        // Guard: normalize empty object or empty array to 'no result'
+        const isEmptyObject =
+          typeof resultData === "object" &&
+          !Array.isArray(resultData) &&
+          resultData !== null &&
+          Object.keys(resultData).length === 0
+        const isEmptyArray = Array.isArray(resultData) && resultData.length === 0
+        if (isEmptyObject || isEmptyArray) {
+          setIsEmptyDialogOpen(true)
+          return
+        }
+
+        // Check if resultData is an array (new format)
+        if (Array.isArray(resultData) && resultData.length > 0) {
+          const firstRecord = resultData[0]
+
+          // Determine data type based on the structure of the first record
+          if (
+            firstRecord.tm_title !== undefined ||
+            firstRecord.design_department_issue !== undefined ||
+            firstRecord.work_name !== undefined ||
+            firstRecord.facilities !== undefined
+          ) {
+            const facilitiesData = resultData
+              .map((record) => record.facilities)
+              .filter((facility) => facility && facility !== null && facility !== "")
+
+            // This is maintenance/failure data - convert array to expected format
+            const maintenanceData = {
+              title: `${searchQuery} 분석 결과`,
+              records: resultData.map((record) => ({
+                tm_title: record.tm_title || record.work_name || "",
+                design_department_issue: record.design_department_issue || "",
+                issue_department: record.issue_department || "",
+                issue_date: record.issue_date || record.design_date || "",
+                unit: record.unit || "",
+                symptom: record.symptom || "",
+                work_name: record.work_name || "",
+                design_department_work: record.design_department_work || "",
+                design_date: record.design_date || "",
+                work_order: record.work_order || "",
+                work_detail: record.work_detail || "",
+                facilities: record.facilities || "",
+              })),
+              equipment: facilitiesData || [],
+              stats: {
+                by_unit: [],
+                by_design_department_work: [],
+                by_issue_department: [],
+                by_equipment: [],
+                by_cause: [],
+              },
+            }
+
+            // Generate basic statistics from the array data
+            const generateStats = (records: any[], field: string) => {
+              const counts = records.reduce((acc, record) => {
+                const value = record[field] || "미분류"
+                acc[value] = (acc[value] || 0) + 1
+                return acc
+              }, {})
+
+              const total = records.length
+              return Object.entries(counts)
+                .map(([key, count]) => ({
+                  [field]: key,
+                  count: count as number,
+                  ratio_pct: Math.round(((count as number) / total) * 100 * 10) / 10,
+                }))
+                .concat([
+                  {
+                    [field]: "합계",
+                    count: total,
+                    ratio_pct: 100.0,
+                  },
+                ])
+            }
+
+            maintenanceData.stats.by_unit = generateStats(maintenanceData.records, "unit")
+            maintenanceData.stats.by_design_department_work = generateStats(
+              maintenanceData.records,
+              "design_department_work",
+            )
+            maintenanceData.stats.by_issue_department = generateStats(maintenanceData.records, "issue_department")
+            maintenanceData.stats.by_equipment = generateStats(maintenanceData.records, "facilities")
+            maintenanceData.stats.by_cause = generateStats(maintenanceData.records, "symptom")
+
+            const cacheId = searchCache.saveSearch(searchQuery, {
+              record_result: maintenanceData,
+            })
+            console.log("[v0] 검색 결과 캐시 저장:", cacheId)
+
+            // 결과 데이터를 sessionStorage에 저장
+            sessionStorage.setItem(
+              "misoResult",
+              JSON.stringify({
+                query: searchQuery,
+                result: {
+                  record_result: JSON.stringify(maintenanceData),
+                },
+              }),
+            )
+
+            // 결과 페이지로 이동
+            router.push("/failure-maintenance?from=search")
+          } else if (firstRecord.equipment !== undefined || firstRecord.value !== undefined) {
+            // This is operational/PIMS data
+            const operationalData = {
+              full_table: resultData,
+              exceeded_table: resultData.filter((record) => record.value > record.alarm),
+            }
+
+            const cacheId = searchCache.saveSearch(searchQuery, {
+              pims_result: operationalData,
+            })
+            console.log("[v0] 검색 결과 캐시 저장:", cacheId)
+
+            sessionStorage.setItem(
+              "misoResult",
+              JSON.stringify({
+                query: searchQuery,
+                result: {
+                  pims_result: JSON.stringify(operationalData),
+                },
+              }),
+            )
+
+            router.push("/operation-history?from=search")
+          } else {
+            console.error("알 수 없는 배열 데이터 형식:", firstRecord)
+            setIsEmptyDialogOpen(true)
+          }
+        } else {
+          // Handle legacy format or other structures
+          if (resultData.records && resultData.records.length > 0 && resultData.records[0].tm_title) {
+            // Legacy maintenance data format
+            const cacheId = searchCache.saveSearch(searchQuery, {
+              record_result: resultData,
+            })
+            console.log("[v0] 검색 결과 캐시 저장:", cacheId)
+
+            sessionStorage.setItem(
+              "misoResult",
+              JSON.stringify({
+                query: searchQuery,
+                result: {
+                  record_result: typeof resultData === "string" ? resultData : JSON.stringify(resultData),
+                },
+              }),
+            )
+
+            router.push("/failure-maintenance?from=search")
+          } else if (resultData.full_table || resultData.exceeded_table) {
+            // Legacy operational data format
+            const cacheId = searchCache.saveSearch(searchQuery, {
+              pims_result: resultData,
+            })
+            console.log("[v0] 검색 결과 캐시 저장:", cacheId)
+
+            sessionStorage.setItem(
+              "misoResult",
+              JSON.stringify({
+                query: searchQuery,
+                result: {
+                  pims_result: typeof resultData === "string" ? resultData : JSON.stringify(resultData),
+                },
+              }),
+            )
+
+            router.push("/operation-history?from=search")
+          } else {
+            console.error("알 수 없는 결과 형식:", resultData)
+            setIsEmptyDialogOpen(true)
+          }
+        }
+      } else {
+        console.error("result가 없는 응답:", data)
+        setIsEmptyDialogOpen(true)
+      }
+    } catch (error) {
+      console.error("MISO API 호출 실패:", error)
+      toast({
+        title: "검색에 실패했습니다.",
+        description: "잠시 후 다시 시도해 주세요.",
+      })
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  const handleKeyPress = (e: React.KeyboardEvent) => {
+    if (e.key === "Enter") {
+      handleSearch(e as any)
+    }
+  }
+
+  return (
+    <AppLayout>
+      <div className="min-h-screen bg-white flex items-center justify-center">
+        <div className="w-full max-w-3xl mx-auto px-6 md:px-8">
+          <div className="text-center mb-16">
+            <div className="mb-16">
+              <img
+                src="/images/gomms-logo.png"
+                alt="GOMMS - GS Operation Maintenance Management System"
+                className="mx-auto h-32 md:h-40 w-auto max-w-full object-contain"
+                style={{
+                  filter: "drop-shadow(0 2px 4px rgba(0, 0, 0, 0.1))",
+                  imageRendering: "crisp-edges",
+                }}
+              />
+            </div>
+          </div>
+
+          <Dialog open={isEmptyDialogOpen} onOpenChange={setIsEmptyDialogOpen}>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>검색 결과가 없습니다.</DialogTitle>
+                <DialogDescription>다른 키워드로 다시 검색해 보세요.</DialogDescription>
+              </DialogHeader>
+              <div className="mt-4 flex justify-center">
+                <Button onClick={() => setIsEmptyDialogOpen(false)} className="px-6">
+                  확인
+                </Button>
+              </div>
+            </DialogContent>
+          </Dialog>
+
+          <form onSubmit={handleSearch} className="mb-20">
+            <div className="relative group">
+              <Input
+                type="text"
+                placeholder="설비 관련 질문을 입력하세요"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyPress={handleKeyPress}
+                disabled={isLoading}
+                className="w-full px-0 py-6 text-lg md:text-xl bg-transparent border-0 border-b border-gray-300 rounded-none focus:border-gray-900 focus:ring-0 placeholder:text-gray-400 transition-all duration-300 group-hover:border-gray-400"
+              />
+              <Button
+                type="submit"
+                disabled={!searchQuery.trim() || isLoading}
+                className="absolute right-0 top-1/2 -translate-y-1/2 p-2 bg-transparent hover:bg-gray-100 text-gray-600 hover:text-gray-900 border-0 disabled:opacity-30 transition-all duration-300"
+              >
+                {isLoading ? (
+                  <div className="w-5 h-5 border-2 border-gray-400 border-t-transparent rounded-full animate-spin" />
+                ) : (
+                  <ArrowRight className="w-5 h-5" />
+                )}
+              </Button>
+            </div>
+          </form>
+
+          <div className="text-center space-y-4">
+            <div className="flex flex-wrap justify-center gap-2">
+              <button
+                onClick={() => setSearchQuery("7월 첫째주 보일러 설비 고장분석해줘")}
+                className="px-4 py-2 text-sm text-gray-600 hover:text-gray-900 bg-gray-50 hover:bg-gray-100 rounded-full transition-all duration-200 border border-gray-200 hover:border-gray-300"
+              >
+                "7월 첫째주 보일러 설비 고장분석해줘"
+              </button>
+              <button
+                onClick={() => setSearchQuery("터빈 7번 베어링 진동 분석해줘")}
+                className="px-4 py-2 text-sm text-gray-600 hover:text-gray-900 bg-gray-50 hover:bg-gray-100 rounded-full transition-all duration-200 border border-gray-200 hover:border-gray-300"
+              >
+                "터빈 7번 베어링 진동 분석해줘"
+              </button>
+              <button
+                onClick={() => setSearchQuery("7월 10일에서 20일까지 해양수력 고장 이력 분석해줘")}
+                className="px-4 py-2 text-sm text-gray-600 hover:text-gray-900 bg-gray-50 hover:bg-gray-100 rounded-full transition-all duration-200 border border-gray-200 hover:border-gray-300"
+              >
+                "7월 10일에서 20일까지 해양수력 고장 이력 분석해줘"
+              </button>
+            </div>
+
+            <div className="pt-8 space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 max-w-4xl mx-auto">
+                {/* 정비이력 관리 */}
+                <div
+                  onClick={() => {
+                    const testData = {
+                      title: "7월 설비 정비이력 분석",
+                      records: [
+                        {
+                          unit: "#1호기",
+                          task_name: "1호기 보일러 Pulverizer #A HPU Tank IA PRV 점검",
+                          department: "계측제어팀",
+                          date: "2025-07-02",
+                          equipment: "유압장치(HPU)",
+                          work_content: "HPU Tank IA PRV 점검 및 교체",
+                          cause: "정기점검",
+                          facilities: "유압장치(HPU)",
+                        },
+                        {
+                          unit: "#1호기",
+                          task_name: "1호기 보일러 미분기 #E HPU Oil Leak 수리",
+                          department: "발전설비팀",
+                          date: "2025-07-05",
+                          equipment: "미분기",
+                          work_content: "HPU Low Pressure Circulation Supply Line 연결부 Oil Leak 수리",
+                          cause: "누설 (Leakage)",
+                          facilities: "미분기",
+                        },
+                        {
+                          unit: "#2호기",
+                          task_name: "2호기 터빈 베어링 진동 점검",
+                          department: "터빈팀",
+                          date: "2025-07-10",
+                          equipment: "터빈 베어링",
+                          work_content: "베어링 진동값 측정 및 윤활유 교체",
+                          cause: "진동 이상",
+                          facilities: "터빈 베어링",
+                        },
+                        {
+                          unit: "#1호기",
+                          task_name: "1호기 급수펌프 임펠러 교체",
+                          department: "보조기계팀",
+                          date: "2025-07-15",
+                          equipment: "급수펌프",
+                          work_content: "임펠러 마모로 인한 교체 작업",
+                          cause: "마모",
+                          facilities: "급수펌프",
+                        },
+                        {
+                          unit: "#2호기",
+                          task_name: "2호기 발전기 냉각수 계통 점검",
+                          department: "전기팀",
+                          date: "2025-07-18",
+                          equipment: "발전기",
+                          work_content: "냉각수 계통 누수 점검 및 보수",
+                          cause: "누설 (Leakage)",
+                          facilities: "발전기",
+                        },
+                        {
+                          unit: "#1호기",
+                          task_name: "1호기 보일러 급수가열기 튜브 점검",
+                          department: "발전설비팀",
+                          date: "2025-07-22",
+                          equipment: "급수가열기",
+                          work_content: "튜브 누설 점검 및 플러깅 작업",
+                          cause: "튜브 손상",
+                          facilities: "급수가열기",
+                        },
+                        {
+                          unit: "#2호기",
+                          task_name: "2호기 복수펌프 베어링 교체",
+                          department: "보조기계팀",
+                          date: "2025-07-25",
+                          equipment: "복수펌프",
+                          work_content: "베어링 마모로 인한 교체",
+                          cause: "마모",
+                          facilities: "복수펌프",
+                        },
+                        {
+                          unit: "#1호기",
+                          task_name: "1호기 터빈 증기 조절밸브 점검",
+                          department: "터빈팀",
+                          date: "2025-07-28",
+                          equipment: "터빈",
+                          work_content: "증기 조절밸브 작동 점검 및 조정",
+                          cause: "정기점검",
+                          facilities: "터빈",
+                        },
+                        {
+                          unit: "#2호기",
+                          task_name: "2호기 보일러 과열기 튜브 보수",
+                          department: "발전설비팀",
+                          date: "2025-07-30",
+                          equipment: "과열기",
+                          work_content: "과열기 튜브 균열 보수 작업",
+                          cause: "균열",
+                          facilities: "과열기",
+                        },
+                      ],
+                      stats: {
+                        by_unit: [
+                          { unit: "#1호기", count: 5, ratio_pct: 55.6 },
+                          { unit: "#2호기", count: 4, ratio_pct: 44.4 },
+                          { unit: "합계", count: 9, ratio_pct: 100.0 },
+                        ],
+                        by_department: [
+                          { department: "발전설비팀", count: 3, ratio_pct: 33.3 },
+                          { department: "보조기계팀", count: 2, ratio_pct: 22.2 },
+                          { department: "터빈팀", count: 2, ratio_pct: 22.2 },
+                          { department: "계측제어팀", count: 1, ratio_pct: 11.1 },
+                          { department: "전기팀", count: 1, ratio_pct: 11.1 },
+                          { department: "합계", count: 9, ratio_pct: 100.0 },
+                        ],
+                        by_equipment: [
+                          { equipment: "유압장치(HPU)", count: 2, ratio_pct: 22.2 },
+                          { equipment: "미분기", count: 1, ratio_pct: 11.1 },
+                          { equipment: "터빈 베어링", count: 1, ratio_pct: 11.1 },
+                          { equipment: "급수펌프", count: 1, ratio_pct: 11.1 },
+                          { equipment: "발전기", count: 1, ratio_pct: 11.1 },
+                          { equipment: "급수가열기", count: 1, ratio_pct: 11.1 },
+                          { equipment: "복수펌프", count: 1, ratio_pct: 11.1 },
+                          { equipment: "터빈", count: 1, ratio_pct: 11.1 },
+                          { equipment: "과열기", count: 1, ratio_pct: 11.1 },
+                          { equipment: "합계", count: 9, ratio_pct: 100.0 },
+                        ],
+                        by_cause: [
+                          { cause: "누설 (Leakage)", count: 2, ratio_pct: 22.2 },
+                          { cause: "마모", count: 2, ratio_pct: 22.2 },
+                          { cause: "정기점검", count: 2, ratio_pct: 22.2 },
+                          { cause: "진동 이상", count: 1, ratio_pct: 11.1 },
+                          { cause: "튜브 손상", count: 1, ratio_pct: 11.1 },
+                          { cause: "균열", count: 1, ratio_pct: 11.1 },
+                          { cause: "합계", count: 9, ratio_pct: 100.0 },
+                        ],
+                      },
+                    }
+
+                    sessionStorage.setItem(
+                      "misoResult",
+                      JSON.stringify({
+                        query: "7월 정비이력 관리 샘플 데이터",
+                        result: {
+                          record_result: JSON.stringify(testData),
+                        },
+                      }),
+                    )
+
+                    window.location.href = "/failure-maintenance?from=search"
+                  }}
+                  className="group cursor-pointer"
+                >
+                  <div className="p-6 bg-white border border-gray-200 rounded-lg hover:border-gray-300 hover:shadow-md transition-all duration-200 h-[160px] flex items-center">
+                    <div className="flex items-center space-x-4 w-full">
+                      <div className="w-12 h-12 bg-blue-50 rounded-lg flex items-center justify-center group-hover:bg-blue-100 transition-colors flex-shrink-0">
+                        <svg className="w-6 h-6 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            strokeWidth={2}
+                            d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c-.94 1.543.826 3.31 2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"
+                          />
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            strokeWidth={2}
+                            d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
+                          />
+                        </svg>
+                      </div>
+                      <div className="text-left flex-1 min-w-0">
+                        <h3 className="font-medium text-gray-900 group-hover:text-blue-600 transition-colors">
+                          정비이력 관리
+                        </h3>
+                        <p className="text-sm text-gray-500">설비 고장 및 정비 이력 분석</p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 운전이력 관리 */}
+                <div
+                  onClick={() => {
+                    const testPimsData = {
+                      full_table: [
+                        {
+                          equipment: "No.7 GEN. SHAFT VIBRATION (X)",
+                          value: 0.089,
+                          alarm: 0.125,
+                          unit: "mm",
+                          date: "2025-07-01",
+                          facilities: "No.7 GEN. SHAFT VIBRATION (X)",
+                        },
+                        {
+                          equipment: "No.8 GEN. SHAFT VIBRATION (X)",
+                          value: 0.095,
+                          alarm: 0.125,
+                          unit: "mm",
+                          date: "2025-07-01",
+                          facilities: "No.8 GEN. SHAFT VIBRATION (X)",
+                        },
+                        {
+                          equipment: "No.7 GEN. SHAFT VIBRATION (X)",
+                          value: 0.112,
+                          alarm: 0.125,
+                          unit: "mm",
+                          date: "2025-07-05",
+                          facilities: "No.7 GEN. SHAFT VIBRATION (X)",
+                        },
+                        {
+                          equipment: "No.8 GEN. SHAFT VIBRATION (X)",
+                          value: 0.108,
+                          alarm: 0.125,
+                          unit: "mm",
+                          date: "2025-07-05",
+                          facilities: "No.8 GEN. SHAFT VIBRATION (X)",
+                        },
+                        {
+                          equipment: "No.7 GEN. SHAFT VIBRATION (X)",
+                          value: 0.148,
+                          alarm: 0.125,
+                          unit: "mm",
+                          date: "2025-07-10",
+                          facilities: "No.7 GEN. SHAFT VIBRATION (X)",
+                        },
+                        {
+                          equipment: "No.8 GEN. SHAFT VIBRATION (X)",
+                          value: 0.136,
+                          alarm: 0.125,
+                          unit: "mm",
+                          date: "2025-07-10",
+                          facilities: "No.8 GEN. SHAFT VIBRATION (X)",
+                        },
+                        {
+                          equipment: "No.7 GEN. SHAFT VIBRATION (X)",
+                          value: 0.134,
+                          alarm: 0.125,
+                          unit: "mm",
+                          date: "2025-07-15",
+                          facilities: "No.7 GEN. SHAFT VIBRATION (X)",
+                        },
+                        {
+                          equipment: "No.8 GEN. SHAFT VIBRATION (X)",
+                          value: 0.142,
+                          alarm: 0.125,
+                          unit: "mm",
+                          date: "2025-07-15",
+                          facilities: "No.8 GEN. SHAFT VIBRATION (X)",
+                        },
+                        {
+                          equipment: "No.7 GEN. SHAFT VIBRATION (X)",
+                          value: 0.156,
+                          alarm: 0.125,
+                          unit: "mm",
+                          date: "2025-07-20",
+                          facilities: "No.7 GEN. SHAFT VIBRATION (X)",
+                        },
+                        {
+                          equipment: "No.8 GEN. SHAFT VIBRATION (X)",
+                          value: 0.163,
+                          alarm: 0.125,
+                          unit: "mm",
+                          date: "2025-07-20",
+                          facilities: "No.8 GEN. SHAFT VIBRATION (X)",
+                        },
+                        {
+                          equipment: "No.7 GEN. SHAFT VIBRATION (X)",
+                          value: 0.129,
+                          alarm: 0.125,
+                          unit: "mm",
+                          date: "2025-07-25",
+                          facilities: "No.7 GEN. SHAFT VIBRATION (X)",
+                        },
+                        {
+                          equipment: "No.8 GEN. SHAFT VIBRATION (X)",
+                          value: 0.138,
+                          alarm: 0.125,
+                          unit: "mm",
+                          date: "2025-07-25",
+                          facilities: "No.8 GEN. SHAFT VIBRATION (X)",
+                        },
+                        {
+                          equipment: "No.7 GEN. SHAFT VIBRATION (X)",
+                          value: 0.145,
+                          alarm: 0.125,
+                          unit: "mm",
+                          date: "2025-07-31",
+                          facilities: "No.7 GEN. SHAFT VIBRATION (X)",
+                        },
+                        {
+                          equipment: "No.8 GEN. SHAFT VIBRATION (X)",
+                          value: 0.152,
+                          alarm: 0.125,
+                          unit: "mm",
+                          date: "2025-07-31",
+                          facilities: "No.8 GEN. SHAFT VIBRATION (X)",
+                        },
+                      ],
+                      exceeded_table: [
+                        {
+                          equipment: "No.7 GEN. SHAFT VIBRATION (X)",
+                          value: 0.148,
+                          alarm: 0.125,
+                          unit: "mm",
+                          date: "2025-07-10",
+                          facilities: "No.7 GEN. SHAFT VIBRATION (X)",
+                        },
+                        {
+                          equipment: "No.8 GEN. SHAFT VIBRATION (X)",
+                          value: 0.136,
+                          alarm: 0.125,
+                          unit: "mm",
+                          date: "2025-07-10",
+                          facilities: "No.8 GEN. SHAFT VIBRATION (X)",
+                        },
+                        {
+                          equipment: "No.7 GEN. SHAFT VIBRATION (X)",
+                          value: 0.134,
+                          alarm: 0.125,
+                          unit: "mm",
+                          date: "2025-07-15",
+                          facilities: "No.7 GEN. SHAFT VIBRATION (X)",
+                        },
+                        {
+                          equipment: "No.8 GEN. SHAFT VIBRATION (X)",
+                          value: 0.142,
+                          alarm: 0.125,
+                          unit: "mm",
+                          date: "2025-07-15",
+                          facilities: "No.8 GEN. SHAFT VIBRATION (X)",
+                        },
+                        {
+                          equipment: "No.7 GEN. SHAFT VIBRATION (X)",
+                          value: 0.156,
+                          alarm: 0.125,
+                          unit: "mm",
+                          date: "2025-07-20",
+                          facilities: "No.7 GEN. SHAFT VIBRATION (X)",
+                        },
+                        {
+                          equipment: "No.8 GEN. SHAFT VIBRATION (X)",
+                          value: 0.163,
+                          alarm: 0.125,
+                          unit: "mm",
+                          date: "2025-07-20",
+                          facilities: "No.8 GEN. SHAFT VIBRATION (X)",
+                        },
+                        {
+                          equipment: "No.7 GEN. SHAFT VIBRATION (X)",
+                          value: 0.129,
+                          alarm: 0.125,
+                          unit: "mm",
+                          date: "2025-07-25",
+                          facilities: "No.7 GEN. SHAFT VIBRATION (X)",
+                        },
+                        {
+                          equipment: "No.8 GEN. SHAFT VIBRATION (X)",
+                          value: 0.138,
+                          alarm: 0.125,
+                          unit: "mm",
+                          date: "2025-07-25",
+                          facilities: "No.8 GEN. SHAFT VIBRATION (X)",
+                        },
+                        {
+                          equipment: "No.7 GEN. SHAFT VIBRATION (X)",
+                          value: 0.145,
+                          alarm: 0.125,
+                          unit: "mm",
+                          date: "2025-07-31",
+                          facilities: "No.7 GEN. SHAFT VIBRATION (X)",
+                        },
+                        {
+                          equipment: "No.8 GEN. SHAFT VIBRATION (X)",
+                          value: 0.152,
+                          alarm: 0.125,
+                          unit: "mm",
+                          date: "2025-07-31",
+                          facilities: "No.8 GEN. SHAFT VIBRATION (X)",
+                        },
+                      ],
+                    }
+
+                    sessionStorage.setItem(
+                      "misoResult",
+                      JSON.stringify({
+                        query: "7월 운전이력 관리 샘플 데이터",
+                        result: {
+                          pims_result: JSON.stringify(testPimsData),
+                        },
+                      }),
+                    )
+
+                    window.location.href = "/operation-history?from=search"
+                  }}
+                  className="group cursor-pointer"
+                >
+                  <div className="p-6 bg-white border border-gray-200 rounded-lg hover:border-gray-300 hover:shadow-md transition-all duration-200 h-[160px] flex items-center">
+                    <div className="flex items-center space-x-4 w-full">
+                      <div className="w-12 h-12 bg-green-50 rounded-lg flex items-center justify-center group-hover:bg-green-100 transition-colors flex-shrink-0">
+                        <svg className="w-6 h-6 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            strokeWidth={2}
+                            d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"
+                          />
+                        </svg>
+                      </div>
+                      <div className="text-left flex-1 min-w-0">
+                        <h3 className="font-medium text-gray-900 group-hover:text-green-600 transition-colors">
+                          운전이력 관리
+                        </h3>
+                        <p className="text-sm text-gray-500">운전 데이터 및 성능 분석</p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 계획예방정비 기술 정산서 */}
+                <Link href="/preventive-maintenance" className="group">
+                  <div className="p-6 bg-white border border-gray-200 rounded-lg hover:border-gray-300 hover:shadow-md transition-all duration-200 h-[160px] flex items-center">
+                    <div className="flex items-center space-x-4 w-full">
+                      <div className="w-12 h-12 bg-purple-50 rounded-lg flex items-center justify-center group-hover:bg-purple-100 transition-colors flex-shrink-0">
+                        <svg className="w-6 h-6 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            strokeWidth={2}
+                            d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2h-2a2 2 0 01-2-2z"
+                          />
+                        </svg>
+                      </div>
+                      <div className="text-left flex-1 min-w-0">
+                        <h3 className="font-medium text-gray-900 group-hover:text-purple-600 transition-colors">
+                          계획예방정비 기술 정산서
+                        </h3>
+                        <p className="text-sm text-gray-500">예방정비 계획 및 정산 관리</p>
+                      </div>
+                    </div>
+                  </div>
+                </Link>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </AppLayout>
+  )
+}

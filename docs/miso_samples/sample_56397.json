@@ -1,0 +1,16 @@
+{
+  "title_raw": "#2 Secondary Cooling Conveyor Tail측 진행우측 이물질 제거 요망",
+  "equipment_number": "1003902",
+  "tm_number": "56397",
+  "memo_equipment_name": "SECONDARY COOLING CONVEYOR",
+  "unit_memo": "#2호기",
+  "issue_type": "TM",
+  "tm_status": "오더설계중",
+  "work_order": "67355",
+  "unit_master": "#2호기",
+  "system_name": "저회호퍼 및 게이트(Bottom Ash Hopper & Gate)",
+  "type_code_name": "Belt Conveyer",
+  "extracted_component_hint": "conveyor",
+  "extracted_symptom_hint": "이물질 제거",
+  "language_hint": "ko"
+}
